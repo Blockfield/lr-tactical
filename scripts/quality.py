@@ -211,6 +211,20 @@ def compile_check(files):
                 output,
                 "scripts/PatchLrTactical.java",
             )
+            upstream = download(
+                "lrtactical-1.21.1-0.4.1.jar",
+                "https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar",
+                "94ac509a1f327fcc5f3a72b4972fd0fe06717b03e337a55ada00a914b7e3bc9f",
+            )
+            run(
+                "java",
+                "-Xmx64m",
+                "-cp",
+                os.pathsep.join([*map(str, jars), output]),
+                "PatchLrTactical",
+                "--self-test",
+                upstream,
+            )
 
 
 def tests():

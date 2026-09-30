@@ -8,7 +8,7 @@ import java.util.*;
 import java.util.zip.*;
 
 /**
- * Три правки апстрима lrtactical 0.4.1-fabric. Условие возврата для всех -- апстрим починит у себя.
+ * Правки апстрима lrtactical 0.4.1-fabric. Условие возврата для всех -- апстрим починит у себя.
  *
  * <p>1. Мод не грузится на выделенном сервере: NetworkHandler.registerCommon трогает статику
  * S2C-пакетов, у которых handle(..., ClientPlayNetworking.Context) в теле ссылается на LocalPlayer
@@ -20,6 +20,9 @@ import java.util.zip.*;
  * меняется на iflt. Отрицательный life (C4, life_time = -1) по-прежнему вечный.
  *
  * <p>3. Урон m67 против кита: 28 не пробивает 22 брони + 11 вязкости даже в упор.
+ *
+ * <p>4. SBM владеет hand animation instance. Старый callback TACZ рисует второй cached stack и
+ * независимо переинициализирует его машину; камеру LR и запрет второй руки сохраняем.
  */
 public final class PatchLrTactical {
 
@@ -27,10 +30,25 @@ public final class PatchLrTactical {
     private static final String M67_INDEX = "data/lrtactical/index/throwable/m67.json";
     private static final String THROWABLE_ENTITY =
             "me/xjqsh/lrtactical/entity/ThrowableItemEntity.class";
+    private static final String CLIENT_EVENTS = "me/xjqsh/lrtactical/client/ClientEventsHandler";
+    private static final String HAND_EVENT =
+            "cn/sh1rocu/simplebedrockmodel/api/event/RenderHandEvent";
+    private static final String LEGACY_HAND = "com/tacz/guns/client/event/FirstPersonRenderEvent";
 
     public static void main(String[] args) throws IOException {
+        if (args.length == 2 && args[0].equals("--self-test")) {
+            checkHandOwnership(Path.of(args[1]));
+            return;
+        }
         Path in = Path.of(args[0]), out = Path.of(args[1]);
+        byte[] handRenderer;
+        try (ZipFile zip = new ZipFile(in.toFile())) {
+            ZipEntry entry = zip.getEntry(CLIENT_EVENTS + ".class");
+            if (entry == null) throw new IllegalStateException("missing ClientEventsHandler");
+            handRenderer = removeLegacyHandRenderer(zip.getInputStream(entry).readAllBytes());
+        }
         int patched = 0;
+        int handPatched = 0;
 
         try (ZipFile zip = new ZipFile(in.toFile());
                 ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(out))) {
@@ -40,6 +58,9 @@ public final class PatchLrTactical {
                     data = replaceOnce(data, "\"damage\": 28.0", "\"damage\": 70.0");
                 } else if (e.getName().equals(THROWABLE_ENTITY)) {
                     data = fuseZeroExplodes(data);
+                } else if (e.getName().equals(CLIENT_EVENTS + ".class")) {
+                    data = handRenderer;
+                    handPatched++;
                 } else if (e.getName().endsWith(".class")) {
                     byte[] fixed = patch(data);
                     if (fixed != null) {
@@ -58,6 +79,122 @@ public final class PatchLrTactical {
         if (patched == 0)
             throw new IllegalStateException(
                     "нечего патчить: апстрим изменился, скрипт пора выбросить");
+        if (handPatched != 1)
+            throw new IllegalStateException(
+                    "ожидался один ClientEventsHandler, найдено " + handPatched);
+    }
+
+    private static byte[] removeLegacyHandRenderer(byte[] data) {
+        ClassNode cn = new ClassNode();
+        new ClassReader(data).accept(cn, 0);
+        int changed = 0;
+        int ownCallbacks = 0;
+        int cameraCallbacks = 0;
+        for (MethodNode method : cn.methods) {
+            if (!method.name.equals("registerRenderEvents") || !method.desc.equals("()V")) continue;
+            for (AbstractInsnNode insn : method.instructions.toArray()) {
+                if (insn instanceof FieldInsnNode field
+                        && field.owner.equals(
+                                "cn/sh1rocu/simplebedrockmodel/api/event/ViewportEvent")
+                        && field.name.equals("CAMERA")) cameraCallbacks++;
+                if (!(insn instanceof InvokeDynamicInsnNode callback)) continue;
+                for (Object argument : callback.bsmArgs) {
+                    if (!(argument instanceof Handle handle)
+                            || !handle.getName().equals("onRenderHand")) continue;
+                    if (handle.getOwner().equals(CLIENT_EVENTS)) ownCallbacks++;
+                    if (!handle.getOwner().equals(LEGACY_HAND)) continue;
+                    AbstractInsnNode previous = realPrevious(insn);
+                    AbstractInsnNode next = realNext(insn);
+                    if (handle.getTag() != Opcodes.H_INVOKESTATIC
+                            || !handle.getDesc().equals("(L" + HAND_EVENT + ";)V")
+                            || !(previous instanceof FieldInsnNode field)
+                            || field.getOpcode() != Opcodes.GETSTATIC
+                            || !field.owner.equals(HAND_EVENT)
+                            || !field.name.equals("EVENT")
+                            || !field.desc.equals("Lnet/fabricmc/fabric/api/event/Event;")
+                            || !(next instanceof MethodInsnNode register)
+                            || register.getOpcode() != Opcodes.INVOKEVIRTUAL
+                            || !register.owner.equals("net/fabricmc/fabric/api/event/Event")
+                            || !register.name.equals("register")
+                            || !register.desc.equals("(Ljava/lang/Object;)V"))
+                        throw new IllegalStateException(
+                                "изменился формат legacy hand registration");
+                    method.instructions.remove(previous);
+                    method.instructions.remove(insn);
+                    method.instructions.remove(next);
+                    changed++;
+                }
+            }
+        }
+        if (changed != 1 || ownCallbacks != 1 || cameraCallbacks != 1)
+            throw new IllegalStateException(
+                    "hand callbacks: legacy="
+                            + changed
+                            + ", LR="
+                            + ownCallbacks
+                            + ", camera="
+                            + cameraCallbacks);
+        ClassWriter writer = new ClassWriter(0);
+        cn.accept(writer);
+        return writer.toByteArray();
+    }
+
+    private static AbstractInsnNode realPrevious(AbstractInsnNode insn) {
+        do {
+            insn = insn.getPrevious();
+        } while (insn != null && insn.getOpcode() < 0);
+        return insn;
+    }
+
+    private static AbstractInsnNode realNext(AbstractInsnNode insn) {
+        do {
+            insn = insn.getNext();
+        } while (insn != null && insn.getOpcode() < 0);
+        return insn;
+    }
+
+    private static void checkHandOwnership(Path upstream) throws IOException {
+        byte[] original;
+        try (ZipFile zip = new ZipFile(upstream.toFile())) {
+            original = zip.getInputStream(zip.getEntry(CLIENT_EVENTS + ".class")).readAllBytes();
+        }
+        byte[] patched = removeLegacyHandRenderer(original);
+        ClassNode cn = new ClassNode();
+        new ClassReader(patched).accept(cn, 0);
+        int legacy = 0, own = 0, camera = 0;
+        for (MethodNode method : cn.methods) {
+            if (!method.name.equals("registerRenderEvents")) continue;
+            for (AbstractInsnNode insn : method.instructions) {
+                if (insn instanceof FieldInsnNode field && field.name.equals("CAMERA")) camera++;
+                if (!(insn instanceof InvokeDynamicInsnNode callback)) continue;
+                for (Object argument : callback.bsmArgs) {
+                    if (!(argument instanceof Handle handle)
+                            || !handle.getName().equals("onRenderHand")) continue;
+                    if (handle.getOwner().equals(LEGACY_HAND)) legacy++;
+                    if (handle.getOwner().equals(CLIENT_EVENTS)) own++;
+                }
+            }
+        }
+        if (legacy != 0 || own != 1 || camera != 1)
+            throw new AssertionError("legacy renderer removed without preserving LR callbacks");
+        try {
+            removeLegacyHandRenderer(patched);
+            throw new AssertionError("already patched registration was accepted");
+        } catch (IllegalStateException expected) {
+        }
+        new ClassReader(original).accept(cn = new ClassNode(), 0);
+        for (MethodNode method : cn.methods) {
+            if (method.name.equals("registerRenderEvents")) method.desc = "(I)V";
+        }
+        ClassWriter writer = new ClassWriter(0);
+        cn.accept(writer);
+        try {
+            removeLegacyHandRenderer(writer.toByteArray());
+            throw new AssertionError("changed registration signature was accepted");
+        } catch (IllegalStateException expected) {
+        }
+        System.out.println(
+                "Hand ownership PASS: SBM only; LR camera/offhand preserved; drift rejected");
     }
 
     private static byte[] replaceOnce(byte[] data, String from, String to) {
