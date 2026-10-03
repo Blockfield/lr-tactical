@@ -199,7 +199,9 @@ public final class PatchLrTactical {
 
     private static byte[] replaceOnce(byte[] data, String from, String to) {
         String text = new String(data, StandardCharsets.UTF_8);
-        if (!text.contains(from)) throw new IllegalStateException("нечего менять: " + from);
+        int match = text.indexOf(from);
+        if (match < 0 || text.indexOf(from, match + from.length()) >= 0)
+            throw new IllegalStateException("ожидалась одна замена: " + from);
         return text.replace(from, to).getBytes(StandardCharsets.UTF_8);
     }
 

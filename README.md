@@ -30,6 +30,8 @@ just check
 just format
 ```
 
+`just test` compiles checksum-pinned ASM fixtures with JDK 21 and executes the transformed fuse for negative, zero and positive lifetimes. It also checks client-only packet annotations, preserved LR camera/offhand callbacks, removal of the duplicate hand renderer and rejected upstream drift. Compiler checks use `--release 21 -Xlint:all -Werror`; Java processes are limited to 128 MB. Builds replace the candidate only after a successful transformation; imports never download or compile tools.
+
 `just --list` lists supported build and application commands.
 
 Условия использования: [LICENSE](LICENSE).
