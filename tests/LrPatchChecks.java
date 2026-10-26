@@ -29,6 +29,7 @@ public final class LrPatchChecks {
         checkFuse();
         checkAnnotations();
         checkHandOwnership();
+        checkAnimationMolang();
         byte[] damage = "{\"damage\": 28.0}".getBytes(StandardCharsets.UTF_8);
         Method replace =
                 PatchLrTactical.class.getDeclaredMethod(
@@ -46,8 +47,8 @@ public final class LrPatchChecks {
             }
         }
         System.out.println(
-                "LR fixtures PASS: zero/negative fuse; client handlers; sole SBM hand; drift"
-                        + " guards");
+                "LR fixtures PASS: zero/negative fuse; client handlers; sole SBM hand;"
+                        + " animation molang; drift guards");
     }
 
     private static byte[] invoke(String method, byte[] input) throws Exception {
@@ -134,6 +135,17 @@ public final class LrPatchChecks {
         duplicate.name = "otherTick";
         type.methods.add(duplicate);
         reject("fuseZeroExplodes", bytes(type));
+    }
+
+    private static void checkAnimationMolang() throws Exception {
+        byte[] broken = "{\"post\": [4.69, 0, \"0-\"]}".getBytes(StandardCharsets.UTF_8);
+        byte[] fixed = invoke("fixAnimationMolang", broken);
+        if (!new String(fixed, StandardCharsets.UTF_8).equals("{\"post\": [4.69, 0, 0]}"))
+            throw new AssertionError("animation molang fix");
+        if (invoke("fixAnimationMolang", fixed) != null)
+            throw new AssertionError("fixed animation changed");
+        if (invoke("fixAnimationMolang", "{}".getBytes(StandardCharsets.UTF_8)) != null)
+            throw new AssertionError("clean animation changed");
     }
 
     private static MethodNode empty(String name, String descriptor) {

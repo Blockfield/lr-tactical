@@ -23,6 +23,9 @@ import java.util.zip.*;
  *
  * <p>4. SBM владеет hand animation instance. Старый callback TACZ рисует второй cached stack и
  * независимо переинициализирует его машину; камеру LR и запрет второй руки сохраняем.
+ *
+ * <p>5. Blockbench-экспорт пишет 0 строкой "0-" в векторах keyframe (бита, melee_3); GeckoLib не
+ * парсит выражение и роняет анимацию при каждой загрузке клиента.
  */
 public final class PatchLrTactical {
 
@@ -49,6 +52,7 @@ public final class PatchLrTactical {
         }
         int patched = 0;
         int handPatched = 0;
+        int animationPatched = 0;
 
         try (ZipFile zip = new ZipFile(in.toFile());
                 ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(out))) {
@@ -56,6 +60,12 @@ public final class PatchLrTactical {
                 byte[] data = zip.getInputStream(e).readAllBytes();
                 if (e.getName().equals(M67_INDEX)) {
                     data = replaceOnce(data, "\"damage\": 28.0", "\"damage\": 70.0");
+                } else if (e.getName().endsWith(".animation.json")) {
+                    byte[] fixed = fixAnimationMolang(data);
+                    if (fixed != null) {
+                        data = fixed;
+                        animationPatched++;
+                    }
                 } else if (e.getName().equals(THROWABLE_ENTITY)) {
                     data = fuseZeroExplodes(data);
                 } else if (e.getName().equals(CLIENT_EVENTS + ".class")) {
@@ -82,6 +92,9 @@ public final class PatchLrTactical {
         if (handPatched != 1)
             throw new IllegalStateException(
                     "ожидался один ClientEventsHandler, найдено " + handPatched);
+        if (animationPatched != 1)
+            throw new IllegalStateException(
+                    "ожидалась одна анимация со строкой \"0-\", найдено " + animationPatched);
     }
 
     private static byte[] removeLegacyHandRenderer(byte[] data) {
@@ -203,6 +216,15 @@ public final class PatchLrTactical {
         if (match < 0 || text.indexOf(from, match + from.length()) >= 0)
             throw new IllegalStateException("ожидалась одна замена: " + from);
         return text.replace(from, to).getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * @return исправленные байты анимации или null, если чинить нечего.
+     */
+    private static byte[] fixAnimationMolang(byte[] data) {
+        String text = new String(data, StandardCharsets.UTF_8);
+        if (!text.contains("\"0-\"")) return null;
+        return text.replace("\"0-\"", "0").getBytes(StandardCharsets.UTF_8);
     }
 
     /** tick(): `life > 0` -> `life >= 0`, чтобы догоревший в руке запал (life == 0) сработал. */
