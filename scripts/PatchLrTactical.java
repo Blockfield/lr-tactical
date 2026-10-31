@@ -26,10 +26,17 @@ import java.util.zip.*;
  *
  * <p>5. Blockbench-экспорт пишет 0 строкой "0-" в векторах keyframe (бита, melee_3); GeckoLib не
  * парсит выражение и роняет анимацию при каждой загрузке клиента.
+ *
+ * <p>6. Сущности регистрируются через EntityType.Builder.build(String): ванильный DataFixer-lookup
+ * пишет ERROR "No data fixer registered" на каждый модовый id (результат lookup всё равно
+ * выбрасывается). 6 вызовов build(String) переписаны в build() без id -- Fabric
+ * EntityTypeBuilderMixin.allowNullId при null пропускает lookup, а настоящий id типу выдаёт реестр.
+ * Условие возврата -- апстрим перейдёт на build() без id или noSave для всех сущностей.
  */
 public final class PatchLrTactical {
 
     private static final String CLIENT_API = "net/fabricmc/fabric/api/client/";
+    private static final String ENTITY_BUILDER = "net/minecraft/class_1299$class_1300";
     private static final String M67_INDEX = "data/lrtactical/index/throwable/m67.json";
     private static final String THROWABLE_ENTITY =
             "me/xjqsh/lrtactical/entity/ThrowableItemEntity.class";
@@ -53,6 +60,7 @@ public final class PatchLrTactical {
         int patched = 0;
         int handPatched = 0;
         int animationPatched = 0;
+        int entityPatched = 0;
 
         try (ZipFile zip = new ZipFile(in.toFile());
                 ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(out))) {
@@ -77,6 +85,11 @@ public final class PatchLrTactical {
                         data = fixed;
                         patched++;
                     }
+                    byte[] nofixer = fixEntityDataFixers(data);
+                    if (nofixer != null) {
+                        data = nofixer;
+                        entityPatched++;
+                    }
                 }
                 ZipEntry copy = new ZipEntry(e.getName());
                 copy.setTime(e.getTime());
@@ -89,6 +102,12 @@ public final class PatchLrTactical {
         if (patched == 0)
             throw new IllegalStateException(
                     "нечего патчить: апстрим изменился, скрипт пора выбросить");
+        System.out.println(entityPatched + " классов сущностей переведено на build() без id");
+        if (entityPatched != 6)
+            throw new IllegalStateException(
+                    "ожидалось 6 build(String) сущностей (Grenade, Sticky, Smoke, Stun,"
+                            + " EffectCloud, sp.SpEffectCloud), переписано "
+                            + entityPatched);
         if (handPatched != 1)
             throw new IllegalStateException(
                     "ожидался один ClientEventsHandler, найдено " + handPatched);
@@ -248,6 +267,52 @@ public final class PatchLrTactical {
         }
         if (changed != 1)
             throw new IllegalStateException("ожидалась одна проверка life > 0, найдено " + changed);
+
+        ClassWriter cw = new ClassWriter(0);
+        cn.accept(cw);
+        return cw.toByteArray();
+    }
+
+    /**
+     * build(String) -> build(): ванильный DataFixer-lookup в build(String) пишет ERROR "No data
+     * fixer registered" на каждый модовый id, а результат lookup всё равно выбрасывается. Пара `LDC
+     * id; INVOKEVIRTUAL build(String)` заменяется на один `INVOKEVIRTUAL build()` без id -- при
+     * null Fabric EntityTypeBuilderMixin.allowNullId пропускает lookup, настоящий id типу выдаёт
+     * реестр. Вызовов в классе ожидается ровно один (static-инициализатор TYPE); отсутствие
+     * совпадений -- null (класс не сущность), как у остальных шагов.
+     */
+    private static byte[] fixEntityDataFixers(byte[] data) {
+        ClassNode cn = new ClassNode();
+        new ClassReader(data).accept(cn, 0);
+
+        boolean changed = false;
+        for (MethodNode m : cn.methods) {
+            for (AbstractInsnNode insn : m.instructions.toArray()) {
+                if (!(insn instanceof MethodInsnNode call)
+                        || call.getOpcode() != Opcodes.INVOKEVIRTUAL
+                        || !call.owner.equals(ENTITY_BUILDER)
+                        || !call.name.equals("method_5905")
+                        || !call.desc.equals("(Ljava/lang/String;)Lnet/minecraft/class_1299;"))
+                    continue;
+                AbstractInsnNode prev = realPrevious(insn);
+                if (!(prev instanceof LdcInsnNode ldc) || !(ldc.cst instanceof String))
+                    throw new IllegalStateException(
+                            "build(String) сущности без LDC id перед ним: " + cn.name);
+                m.instructions.remove(prev);
+                m.instructions.set(
+                        call,
+                        new MethodInsnNode(
+                                Opcodes.INVOKEVIRTUAL,
+                                ENTITY_BUILDER,
+                                "build",
+                                "()Lnet/minecraft/class_1299;",
+                                false));
+                if (changed)
+                    throw new IllegalStateException("два build(String) в одном классе: " + cn.name);
+                changed = true;
+            }
+        }
+        if (!changed) return null;
 
         ClassWriter cw = new ClassWriter(0);
         cn.accept(cw);

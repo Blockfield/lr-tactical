@@ -3,6 +3,7 @@ import org.objectweb.asm.ClassWriter;
 import org.objectweb.asm.Handle;
 import org.objectweb.asm.Opcodes;
 import org.objectweb.asm.Type;
+import org.objectweb.asm.tree.AbstractInsnNode;
 import org.objectweb.asm.tree.AnnotationNode;
 import org.objectweb.asm.tree.ClassNode;
 import org.objectweb.asm.tree.FieldInsnNode;
@@ -11,6 +12,7 @@ import org.objectweb.asm.tree.InsnNode;
 import org.objectweb.asm.tree.InvokeDynamicInsnNode;
 import org.objectweb.asm.tree.JumpInsnNode;
 import org.objectweb.asm.tree.LabelNode;
+import org.objectweb.asm.tree.LdcInsnNode;
 import org.objectweb.asm.tree.MethodInsnNode;
 import org.objectweb.asm.tree.MethodNode;
 import org.objectweb.asm.tree.VarInsnNode;
@@ -30,6 +32,7 @@ public final class LrPatchChecks {
         checkAnnotations();
         checkHandOwnership();
         checkAnimationMolang();
+        checkEntityDataFixers();
         byte[] damage = "{\"damage\": 28.0}".getBytes(StandardCharsets.UTF_8);
         Method replace =
                 PatchLrTactical.class.getDeclaredMethod(
@@ -48,7 +51,7 @@ public final class LrPatchChecks {
         }
         System.out.println(
                 "LR fixtures PASS: zero/negative fuse; client handlers; sole SBM hand;"
-                        + " animation molang; drift guards");
+                        + " animation molang; entity build(); drift guards");
     }
 
     private static byte[] invoke(String method, byte[] input) throws Exception {
@@ -135,6 +138,44 @@ public final class LrPatchChecks {
         duplicate.name = "otherTick";
         type.methods.add(duplicate);
         reject("fuseZeroExplodes", bytes(type));
+    }
+
+    private static void checkEntityDataFixers() throws Exception {
+        String builder = "net/minecraft/class_1299$class_1300";
+        String withId = "(Ljava/lang/String;)Lnet/minecraft/class_1299;";
+        String withoutId = "()Lnet/minecraft/class_1299;";
+        ClassNode type = type("EntityFixture");
+        MethodNode register =
+                new MethodNode(
+                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "register", "()V", null, null);
+        register.instructions.add(new InsnNode(Opcodes.ACONST_NULL));
+        register.instructions.add(new LdcInsnNode("grenade_entity"));
+        register.instructions.add(
+                new MethodInsnNode(Opcodes.INVOKEVIRTUAL, builder, "method_5905", withId, false));
+        register.instructions.add(new InsnNode(Opcodes.RETURN));
+        type.methods.add(register);
+        byte[] transformed = invoke("fixEntityDataFixers", bytes(type));
+        ClassNode result = new ClassNode();
+        new ClassReader(transformed).accept(result, 0);
+        int withIdCalls = 0;
+        int withoutIdCalls = 0;
+        int idLoads = 0;
+        for (MethodNode method : result.methods) {
+            for (AbstractInsnNode insn : method.instructions) {
+                if (insn instanceof MethodInsnNode call && call.owner.equals(builder)) {
+                    if (call.name.equals("method_5905") && call.desc.equals(withId)) withIdCalls++;
+                    if (call.name.equals("build") && call.desc.equals(withoutId)) withoutIdCalls++;
+                }
+                if (insn instanceof LdcInsnNode ldc && "grenade_entity".equals(ldc.cst)) idLoads++;
+            }
+        }
+        if (withIdCalls != 0 || withoutIdCalls != 1 || idLoads != 0)
+            throw new AssertionError("entity build() rewrite");
+        if (invoke("fixEntityDataFixers", transformed) != null)
+            throw new AssertionError("patched entity changed");
+        type.methods.remove(register);
+        if (invoke("fixEntityDataFixers", bytes(type)) != null)
+            throw new AssertionError("clean class changed");
     }
 
     private static void checkAnimationMolang() throws Exception {
