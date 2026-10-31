@@ -4,7 +4,7 @@ Patch and build recipe for LR Tactical on Fabric 1.21.1, used by the Blockfield 
 
 Upstream: https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar
 
-`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf3.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. The new hand-renderer fix is used with the matching TACZ SBM integration fix; publish bf3 as a new artifact and update both pack pins.
+`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf5.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. The new hand-renderer fix is used with the matching TACZ SBM integration fix; publish bf5 as a new artifact and update both pack pins.
 
 ## Описание релиза
 
