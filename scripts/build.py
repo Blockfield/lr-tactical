@@ -17,6 +17,8 @@ ASM = (
 )
 JAVAC_FLAGS = ("-J-Xmx128m", "--release", "21", "-proc:none", "-Xlint:all", "-Werror")
 
+OUTPUT_JAR = "lrtactical-1.21.1-0.4.1-bf5.jar"
+
 
 def compile_transformer(output):
     jars = [
@@ -46,7 +48,7 @@ def main():
         "https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar",
         "94ac509a1f327fcc5f3a72b4972fd0fe06717b03e337a55ada00a914b7e3bc9f",
     )
-    output = ROOT / "files/mods/lrtactical-1.21.1-0.4.1-bf5.jar"
+    output = ROOT / "files/mods" / OUTPUT_JAR
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:
         classpath = compile_transformer(temporary)

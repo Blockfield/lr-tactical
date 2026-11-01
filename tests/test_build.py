@@ -27,7 +27,7 @@ class BuildSafetyTests(unittest.TestCase):
     def test_failed_transform_preserves_previous_candidate(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            output = root / "files/mods/lrtactical-1.21.1-0.4.1-bf3.jar"
+            output = root / "files/mods" / build.OUTPUT_JAR
             output.parent.mkdir(parents=True)
             output.write_bytes(b"reviewed candidate")
 
@@ -60,7 +60,7 @@ class BuildSafetyTests(unittest.TestCase):
                 patch.object(build, "call", side_effect=successful_call),
             ):
                 build.main()
-            output = root / "files/mods/lrtactical-1.21.1-0.4.1-bf3.jar"
+            output = root / "files/mods" / build.OUTPUT_JAR
             self.assertEqual(b"verified transformed archive", output.read_bytes())
             self.assertEqual([output], list(output.parent.iterdir()))
 
@@ -135,7 +135,7 @@ class AnimationMolangTests(unittest.TestCase):
         self.assertEqual([], self.problems(document))
 
     def test_built_jar_animation_jsons_parse(self):
-        jar = ROOT / "files/mods/lrtactical-1.21.1-0.4.1-bf3.jar"
+        jar = ROOT / "files/mods" / build.OUTPUT_JAR
         if not jar.is_file():
             self.skipTest("built jar missing; run just build first")
         with zipfile.ZipFile(jar) as archive:
