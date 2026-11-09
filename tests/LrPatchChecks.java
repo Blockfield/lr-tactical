@@ -31,6 +31,7 @@ public final class LrPatchChecks {
         checkFuse();
         checkAnnotations();
         checkHandOwnership();
+        checkMouseRelease();
         checkAnimationMolang();
         checkEntityDataFixers();
         byte[] damage = "{\"damage\": 28.0}".getBytes(StandardCharsets.UTF_8);
@@ -51,7 +52,7 @@ public final class LrPatchChecks {
         }
         System.out.println(
                 "LR fixtures PASS: zero/negative fuse; client handlers; sole SBM hand;"
-                        + " animation molang; entity build(); drift guards");
+                        + " animation molang; entity build(); mouse release guard; drift guards");
     }
 
     private static byte[] invoke(String method, byte[] input) throws Exception {
@@ -138,6 +139,55 @@ public final class LrPatchChecks {
         duplicate.name = "otherTick";
         type.methods.add(duplicate);
         reject("fuseZeroExplodes", bytes(type));
+    }
+
+    private static void checkMouseRelease() throws Exception {
+        ClassNode type = type("MouseFixture");
+        MethodNode onMousePre =
+                new MethodNode(
+                        Opcodes.ACC_PUBLIC | Opcodes.ACC_STATIC, "onMousePre", "(II)Z", null, null);
+        // Upstream shape: four returns; presses keep the native verdict, releases pass through.
+        LabelNode native1 = new LabelNode();
+        LabelNode native2 = new LabelNode();
+        LabelNode press = new LabelNode();
+        onMousePre.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        onMousePre.instructions.add(new JumpInsnNode(Opcodes.IFNE, native1));
+        onMousePre.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        onMousePre.instructions.add(new InsnNode(Opcodes.IRETURN));
+        onMousePre.instructions.add(native1);
+        onMousePre.instructions.add(new VarInsnNode(Opcodes.ILOAD, 0));
+        onMousePre.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        onMousePre.instructions.add(new JumpInsnNode(Opcodes.IF_ICMPNE, native2));
+        onMousePre.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        onMousePre.instructions.add(new InsnNode(Opcodes.IRETURN));
+        onMousePre.instructions.add(native2);
+        onMousePre.instructions.add(new VarInsnNode(Opcodes.ILOAD, 1));
+        onMousePre.instructions.add(new JumpInsnNode(Opcodes.IFNE, press));
+        onMousePre.instructions.add(new InsnNode(Opcodes.ICONST_0));
+        onMousePre.instructions.add(new InsnNode(Opcodes.IRETURN));
+        onMousePre.instructions.add(press);
+        onMousePre.instructions.add(new InsnNode(Opcodes.ICONST_1));
+        onMousePre.instructions.add(new InsnNode(Opcodes.IRETURN));
+        type.methods.add(onMousePre);
+        byte[] transformed = invoke("passMouseRelease", bytes(type));
+        Class<?> fixture =
+                new ClassLoader() {
+                    Class<?> load() {
+                        return defineClass("MouseFixture", transformed, 0, transformed.length);
+                    }
+                }.load();
+        Method call = fixture.getMethod("onMousePre", int.class, int.class);
+        if (!call.invoke(null, 0, 1).equals(Boolean.TRUE))
+            throw new AssertionError("first-site press must keep the native verdict");
+        if (!call.invoke(null, 1, 0).equals(Boolean.FALSE))
+            throw new AssertionError("second-site release must pass through");
+        if (!call.invoke(null, 5, 7).equals(Boolean.TRUE))
+            throw new AssertionError("tail press must keep the native verdict");
+        if (!call.invoke(null, 5, 0).equals(Boolean.FALSE))
+            throw new AssertionError("tail release must pass through");
+        reject("passMouseRelease", transformed);
+        type.methods.remove(onMousePre);
+        reject("passMouseRelease", bytes(type));
     }
 
     private static void checkEntityDataFixers() throws Exception {

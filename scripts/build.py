@@ -17,7 +17,7 @@ ASM = (
 )
 JAVAC_FLAGS = ("-J-Xmx128m", "--release", "21", "-proc:none", "-Xlint:all", "-Werror")
 
-OUTPUT_JAR = "lrtactical-1.21.1-0.4.1-bf5.jar"
+OUTPUT_JAR = "lrtactical-1.21.1-0.4.1-bf6.jar"
 
 
 def compile_transformer(output):
