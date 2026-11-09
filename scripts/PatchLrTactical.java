@@ -32,6 +32,12 @@ import java.util.zip.*;
  * выбрасывается). 6 вызовов build(String) переписаны в build() без id -- Fabric
  * EntityTypeBuilderMixin.allowNullId при null пропускает lookup, а настоящий id типу выдаёт реестр.
  * Условие возврата -- апстрим перейдёт на build() без id или noSave для всех сущностей.
+ *
+ * <p>7. LrInputRouter.onMousePre swallow releases: press on a gun, release on a knife, shield or
+ * consumable never reaches vanilla KeyMappings, so the next drawn gun re-scopes itself (TaCZ
+ * hold-to-aim). Every IRETURN of onMousePre returns false when action is GLFW_RELEASE; LR has
+ * already updated its own held flags, so the release always reaches vanilla. Revert condition:
+ * upstream stops swallowing releases.
  */
 public final class PatchLrTactical {
 
@@ -41,6 +47,7 @@ public final class PatchLrTactical {
     private static final String THROWABLE_ENTITY =
             "me/xjqsh/lrtactical/entity/ThrowableItemEntity.class";
     private static final String CLIENT_EVENTS = "me/xjqsh/lrtactical/client/ClientEventsHandler";
+    private static final String INPUT_ROUTER = "me/xjqsh/lrtactical/client/input/LrInputRouter";
     private static final String HAND_EVENT =
             "cn/sh1rocu/simplebedrockmodel/api/event/RenderHandEvent";
     private static final String LEGACY_HAND = "com/tacz/guns/client/event/FirstPersonRenderEvent";
@@ -59,6 +66,7 @@ public final class PatchLrTactical {
         }
         int patched = 0;
         int handPatched = 0;
+        int releasePatched = 0;
         int animationPatched = 0;
         int entityPatched = 0;
 
@@ -79,6 +87,9 @@ public final class PatchLrTactical {
                 } else if (e.getName().equals(CLIENT_EVENTS + ".class")) {
                     data = handRenderer;
                     handPatched++;
+                } else if (e.getName().equals(INPUT_ROUTER + ".class")) {
+                    data = passMouseRelease(data);
+                    releasePatched++;
                 } else if (e.getName().endsWith(".class")) {
                     byte[] fixed = patch(data);
                     if (fixed != null) {
@@ -111,6 +122,9 @@ public final class PatchLrTactical {
         if (handPatched != 1)
             throw new IllegalStateException(
                     "ожидался один ClientEventsHandler, найдено " + handPatched);
+        if (releasePatched != 1)
+            throw new IllegalStateException(
+                    "expected one LrInputRouter release guard, patched " + releasePatched);
         if (animationPatched != 1)
             throw new IllegalStateException(
                     "ожидалась одна анимация со строкой \"0-\", найдено " + animationPatched);
@@ -244,6 +258,51 @@ public final class PatchLrTactical {
         String text = new String(data, StandardCharsets.UTF_8);
         if (!text.contains("\"0-\"")) return null;
         return text.replace("\"0-\"", "0").getBytes(StandardCharsets.UTF_8);
+    }
+
+    /**
+     * onMousePre(II)Z: every return reports false when the second argument is GLFW_RELEASE (0). LR
+     * has already updated its own held flags by RETURN time, so the release always reaches vanilla
+     * KeyMappings; presses keep their native verdict. Exactly four IRETURN sites are expected
+     * (upstream shape); an already guarded method or a missing onMousePre rejects the build.
+     */
+    private static byte[] passMouseRelease(byte[] data) {
+        ClassNode cn = new ClassNode();
+        new ClassReader(data).accept(cn, 0);
+        int guarded = 0;
+        for (MethodNode m : cn.methods) {
+            if (!m.name.equals("onMousePre")
+                    || !m.desc.equals("(II)Z")
+                    || (m.access & Opcodes.ACC_STATIC) == 0) continue;
+            for (AbstractInsnNode insn : m.instructions.toArray()) {
+                if (insn.getOpcode() != Opcodes.IRETURN) continue;
+                AbstractInsnNode value = realPrevious(insn);
+                AbstractInsnNode before = value == null ? null : realPrevious(value);
+                if (value instanceof InsnNode zero
+                        && zero.getOpcode() == Opcodes.ICONST_0
+                        && before instanceof InsnNode pop
+                        && pop.getOpcode() == Opcodes.POP)
+                    throw new IllegalStateException("onMousePre already passes releases");
+                LabelNode keep = new LabelNode();
+                InsnList guard = new InsnList();
+                guard.add(new VarInsnNode(Opcodes.ILOAD, 1));
+                guard.add(new JumpInsnNode(Opcodes.IFNE, keep));
+                guard.add(new InsnNode(Opcodes.POP));
+                guard.add(new InsnNode(Opcodes.ICONST_0));
+                guard.add(keep);
+                m.instructions.insertBefore(insn, guard);
+                guarded++;
+            }
+        }
+        if (guarded != 4)
+            throw new IllegalStateException(
+                    "expected four onMousePre returns to guard, found " + guarded);
+
+        // The guard inserts jumps, so frames are recomputed; onMousePre merges only ints and
+        // one ItemStack local, never two different reference types, so no classpath is needed.
+        ClassWriter writer = new ClassWriter(ClassWriter.COMPUTE_FRAMES);
+        cn.accept(writer);
+        return writer.toByteArray();
     }
 
     /** tick(): `life > 0` -> `life >= 0`, чтобы догоревший в руке запал (life == 0) сработал. */

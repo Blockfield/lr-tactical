@@ -4,7 +4,7 @@ Patch and build recipe for LR Tactical on Fabric 1.21.1, used by the Blockfield 
 
 Upstream: https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar
 
-`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf5.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. The new hand-renderer fix is used with the matching TACZ SBM integration fix; publish bf5 as a new artifact and update both pack pins.
+`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf6.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. The new mouse-release fix replaces the mod's `LrMouseReleaseMixin`; publish bf6 as a new artifact and update both pack pins.
 
 ## Описание релиза
 
@@ -30,7 +30,7 @@ just check
 just format
 ```
 
-`just test` compiles checksum-pinned ASM fixtures with JDK 21 and executes the transformed fuse for negative, zero and positive lifetimes. It also checks client-only packet annotations, preserved LR camera/offhand callbacks, removal of the duplicate hand renderer and rejected upstream drift. Compiler checks use `--release 21 -Xlint:all -Werror`; Java processes are limited to 128 MB. Builds replace the candidate only after a successful transformation; imports never download or compile tools.
+`just test` compiles checksum-pinned ASM fixtures with JDK 21 and executes the transformed fuse for negative, zero and positive lifetimes. It also checks client-only packet annotations, preserved LR camera/offhand callbacks, removal of the duplicate hand renderer, pass-through of mouse releases and rejected upstream drift. Compiler checks use `--release 21 -Xlint:all -Werror`; Java processes are limited to 128 MB. Builds replace the candidate only after a successful transformation; imports never download or compile tools.
 
 `just --list` lists supported build and application commands.
 
