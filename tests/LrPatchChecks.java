@@ -34,25 +34,11 @@ public final class LrPatchChecks {
         checkMouseRelease();
         checkAnimationMolang();
         checkEntityDataFixers();
-        byte[] damage = "{\"damage\": 28.0}".getBytes(StandardCharsets.UTF_8);
-        Method replace =
-                PatchLrTactical.class.getDeclaredMethod(
-                        "replaceOnce", byte[].class, String.class, String.class);
-        replace.setAccessible(true);
-        byte[] result = (byte[]) replace.invoke(null, damage, "28.0", "70.0");
-        if (!new String(result, StandardCharsets.UTF_8).equals("{\"damage\": 70.0}"))
-            throw new AssertionError("damage patch");
-        for (String text : new String[] {"{}", "28.0,28.0"}) {
-            try {
-                replace.invoke(null, text.getBytes(StandardCharsets.UTF_8), "28.0", "70.0");
-                throw new AssertionError("missing or ambiguous damage accepted");
-            } catch (InvocationTargetException expected) {
-                if (!(expected.getCause() instanceof IllegalStateException)) throw expected;
-            }
-        }
+        checkM67();
         System.out.println(
                 "LR fixtures PASS: zero/negative fuse; client handlers; sole SBM hand;"
-                        + " animation molang; entity build(); mouse release guard; drift guards");
+                        + " animation molang; entity build(); mouse release guard; m67 tuning;"
+                        + " drift guards");
     }
 
     private static byte[] invoke(String method, byte[] input) throws Exception {
@@ -226,6 +212,40 @@ public final class LrPatchChecks {
         type.methods.remove(register);
         if (invoke("fixEntityDataFixers", bytes(type)) != null)
             throw new AssertionError("clean class changed");
+    }
+
+    private static void checkM67() throws Exception {
+        String upstream =
+                "{\"prepare_time\": 16, \"life_time\": 75," + " \"radius\": 5.5, \"damage\": 28.0}";
+        Method replace =
+                PatchLrTactical.class.getDeclaredMethod(
+                        "replaceOnce", byte[].class, String.class, String.class);
+        replace.setAccessible(true);
+        byte[] data = upstream.getBytes(StandardCharsets.UTF_8);
+        for (String[] pair :
+                new String[][] {
+                    {"\"damage\": 28.0", "\"damage\": 70.0"},
+                    {"\"prepare_time\": 16", "\"prepare_time\": 8"},
+                    {"\"life_time\": 75", "\"life_time\": 60"},
+                    {"\"radius\": 5.5", "\"radius\": 8.0"}
+                }) data = (byte[]) replace.invoke(null, data, pair[0], pair[1]);
+        if (!new String(data, StandardCharsets.UTF_8)
+                .equals(
+                        "{\"prepare_time\": 8, \"life_time\": 60,"
+                                + " \"radius\": 8.0, \"damage\": 70.0}"))
+            throw new AssertionError("m67 tuning patch");
+        for (String text : new String[] {"{}", "\"life_time\": 75, \"life_time\": 75"}) {
+            try {
+                replace.invoke(
+                        null,
+                        text.getBytes(StandardCharsets.UTF_8),
+                        "\"life_time\": 75",
+                        "\"life_time\": 60");
+                throw new AssertionError("missing or ambiguous m67 value accepted");
+            } catch (InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof IllegalStateException)) throw expected;
+            }
+        }
     }
 
     private static void checkAnimationMolang() throws Exception {
