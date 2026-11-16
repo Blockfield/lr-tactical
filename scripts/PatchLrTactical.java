@@ -38,6 +38,10 @@ import java.util.zip.*;
  * hold-to-aim). Every IRETURN of onMousePre returns false when action is GLFW_RELEASE; LR has
  * already updated its own held flags, so the release always reaches vanilla. Revert condition:
  * upstream stops swallowing releases.
+ *
+ * <p>8. M67 kit tuning (owner 2026-11-16): fuse `life_time` 75 -> 60 (3.0 s), release gate
+ * `prepare_time` 16 -> 8, `explode.radius` 5.5 -> 8.0, damage stays 70. Revert condition: upstream
+ * ships these values itself.
  */
 public final class PatchLrTactical {
 
@@ -69,6 +73,7 @@ public final class PatchLrTactical {
         int releasePatched = 0;
         int animationPatched = 0;
         int entityPatched = 0;
+        int m67Patched = 0;
 
         try (ZipFile zip = new ZipFile(in.toFile());
                 ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(out))) {
@@ -76,6 +81,10 @@ public final class PatchLrTactical {
                 byte[] data = zip.getInputStream(e).readAllBytes();
                 if (e.getName().equals(M67_INDEX)) {
                     data = replaceOnce(data, "\"damage\": 28.0", "\"damage\": 70.0");
+                    data = replaceOnce(data, "\"prepare_time\": 16", "\"prepare_time\": 8");
+                    data = replaceOnce(data, "\"life_time\": 75", "\"life_time\": 60");
+                    data = replaceOnce(data, "\"radius\": 5.5", "\"radius\": 8.0");
+                    m67Patched++;
                 } else if (e.getName().endsWith(".animation.json")) {
                     byte[] fixed = fixAnimationMolang(data);
                     if (fixed != null) {
@@ -128,6 +137,8 @@ public final class PatchLrTactical {
         if (animationPatched != 1)
             throw new IllegalStateException(
                     "ожидалась одна анимация со строкой \"0-\", найдено " + animationPatched);
+        if (m67Patched != 1)
+            throw new IllegalStateException("ожидался один m67.json, найдено " + m67Patched);
     }
 
     private static byte[] removeLegacyHandRenderer(byte[] data) {
@@ -248,6 +259,12 @@ public final class PatchLrTactical {
         int match = text.indexOf(from);
         if (match < 0 || text.indexOf(from, match + from.length()) >= 0)
             throw new IllegalStateException("ожидалась одна замена: " + from);
+        int end = match + from.length();
+        if (end < text.length()) {
+            char next = text.charAt(end);
+            if ((next >= '0' && next <= '9') || next == '.')
+                throw new IllegalStateException("число шире шаблона, апстрим изменился: " + from);
+        }
         return text.replace(from, to).getBytes(StandardCharsets.UTF_8);
     }
 
