@@ -152,6 +152,58 @@ class AnimationMolangTests(unittest.TestCase):
         )
 
 
+class M67FailClosedTests(unittest.TestCase):
+    M67 = "data/lrtactical/index/throwable/m67.json"
+
+    @classmethod
+    def setUpClass(cls):
+        cls._temporary = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(cls._temporary.cleanup)
+        cls.classpath = build.compile_transformer(cls._temporary.name)
+
+    def run_patch(self, mutate):
+        upstream = build.download(
+            build.UPSTREAM_JAR, build.UPSTREAM_URL, build.UPSTREAM_SHA256
+        )
+        mutated = Path(self._temporary.name) / "upstream.jar"
+        with zipfile.ZipFile(upstream) as zin, zipfile.ZipFile(mutated, "w") as zout:
+            for item in zin.infolist():
+                data = zin.read(item.filename)
+                if item.filename == self.M67:
+                    data = mutate(data)
+                    if data is None:
+                        continue
+                zout.writestr(item, data)
+        with self.assertRaises(subprocess.CalledProcessError):
+            build.call(
+                "java",
+                "-Xmx128m",
+                "-Xverify:all",
+                "-cp",
+                self.classpath,
+                "PatchLrTactical",
+                mutated,
+                Path(self._temporary.name) / "out.jar",
+            )
+
+    def test_missing_m67_entry_fails(self):
+        self.run_patch(lambda data: None)
+
+    def test_extended_m67_numbers_fail(self):
+        def widen(data):
+            text = data.decode("utf-8")
+            for old, new in (
+                ('"prepare_time": 16', '"prepare_time": 160'),
+                ('"life_time": 75', '"life_time": 750'),
+                ('"radius": 5.5', '"radius": 5.55'),
+            ):
+                self.assertIn(old, text)
+                text = text.replace(old, new)
+            return text.encode("utf-8")
+
+        self.run_patch(widen)
+
+
 class BytecodeBehaviorTests(unittest.TestCase):
     def test_fuse_client_annotations_hand_ownership_and_fail_closed_guards(self):
         with tempfile.TemporaryDirectory() as temporary:

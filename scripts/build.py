@@ -18,6 +18,9 @@ ASM = (
 JAVAC_FLAGS = ("-J-Xmx128m", "--release", "21", "-proc:none", "-Xlint:all", "-Werror")
 
 OUTPUT_JAR = "lrtactical-1.21.1-0.4.1-bf7.jar"
+UPSTREAM_JAR = "lrtactical-1.21.1-0.4.1.jar"
+UPSTREAM_URL = "https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar"
+UPSTREAM_SHA256 = "94ac509a1f327fcc5f3a72b4972fd0fe06717b03e337a55ada00a914b7e3bc9f"
 
 
 def compile_transformer(output):
@@ -43,11 +46,7 @@ def compile_transformer(output):
 
 
 def main():
-    upstream = download(
-        "lrtactical-1.21.1-0.4.1.jar",
-        "https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar",
-        "94ac509a1f327fcc5f3a72b4972fd0fe06717b03e337a55ada00a914b7e3bc9f",
-    )
+    upstream = download(UPSTREAM_JAR, UPSTREAM_URL, UPSTREAM_SHA256)
     output = ROOT / "files/mods" / OUTPUT_JAR
     output.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=output.parent) as temporary:

@@ -246,6 +246,24 @@ public final class LrPatchChecks {
                 if (!(expected.getCause() instanceof IllegalStateException)) throw expected;
             }
         }
+        for (String[] drift :
+                new String[][] {
+                    {"\"prepare_time\": 16", "{\"prepare_time\": 160}"},
+                    {"\"life_time\": 75", "{\"life_time\": 750}"},
+                    {"\"radius\": 5.5", "{\"radius\": 5.55}"},
+                    {"\"damage\": 28.0", "{\"damage\": 28.00}"}
+                }) {
+            try {
+                replace.invoke(
+                        null,
+                        drift[1].getBytes(StandardCharsets.UTF_8),
+                        drift[0],
+                        "\"replaced\": 0");
+                throw new AssertionError("prefixed m67 number accepted: " + drift[1]);
+            } catch (InvocationTargetException expected) {
+                if (!(expected.getCause() instanceof IllegalStateException)) throw expected;
+            }
+        }
     }
 
     private static void checkAnimationMolang() throws Exception {

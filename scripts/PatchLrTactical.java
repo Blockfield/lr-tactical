@@ -73,6 +73,7 @@ public final class PatchLrTactical {
         int releasePatched = 0;
         int animationPatched = 0;
         int entityPatched = 0;
+        int m67Patched = 0;
 
         try (ZipFile zip = new ZipFile(in.toFile());
                 ZipOutputStream zos = new ZipOutputStream(Files.newOutputStream(out))) {
@@ -83,6 +84,7 @@ public final class PatchLrTactical {
                     data = replaceOnce(data, "\"prepare_time\": 16", "\"prepare_time\": 8");
                     data = replaceOnce(data, "\"life_time\": 75", "\"life_time\": 60");
                     data = replaceOnce(data, "\"radius\": 5.5", "\"radius\": 8.0");
+                    m67Patched++;
                 } else if (e.getName().endsWith(".animation.json")) {
                     byte[] fixed = fixAnimationMolang(data);
                     if (fixed != null) {
@@ -135,6 +137,8 @@ public final class PatchLrTactical {
         if (animationPatched != 1)
             throw new IllegalStateException(
                     "ожидалась одна анимация со строкой \"0-\", найдено " + animationPatched);
+        if (m67Patched != 1)
+            throw new IllegalStateException("ожидался один m67.json, найдено " + m67Patched);
     }
 
     private static byte[] removeLegacyHandRenderer(byte[] data) {
@@ -255,6 +259,12 @@ public final class PatchLrTactical {
         int match = text.indexOf(from);
         if (match < 0 || text.indexOf(from, match + from.length()) >= 0)
             throw new IllegalStateException("ожидалась одна замена: " + from);
+        int end = match + from.length();
+        if (end < text.length()) {
+            char next = text.charAt(end);
+            if ((next >= '0' && next <= '9') || next == '.')
+                throw new IllegalStateException("число шире шаблона, апстрим изменился: " + from);
+        }
         return text.replace(from, to).getBytes(StandardCharsets.UTF_8);
     }
 
