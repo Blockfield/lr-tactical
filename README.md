@@ -4,7 +4,7 @@ Patch and build recipe for LR Tactical on Fabric 1.21.1, used by the Blockfield 
 
 Upstream: https://cdn.modrinth.com/data/8hZjfq1y/versions/cTxYuDdW/lrtactical-1.21.1-0.4.1.jar
 
-`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf7.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. The new M67 tuning (fuse 3.0 s, faster release, 8-block radius) needs no code changes downstream; publish bf7 as a new artifact and update both pack pins.
+`just build` writes `files/mods/lrtactical-1.21.1-0.4.1-bf8.jar`. `BUILD-SHA256SUMS` records the verified candidate bytes; historical `SHA256SUMS` still describes the published bf1 artifact from `import-2.53.0` and is not replaced. Dropping the entity DataFixer workaround needs no code changes downstream; publish bf8 as a new artifact and update both pack pins.
 
 ## Описание релиза
 
