@@ -43,7 +43,7 @@ jobs:
     # a verdict on an older SHA) skips `check`, so the gate fails closed.
     # Always exits 0: denial is expressed through the outputs, and the bot's
     # own `bot-review` commit status blocks merge.
-    runs-on: tenki-standard-autoscale
+    runs-on: ubuntu-24.04
     timeout-minutes: 5
     if: github.event_name == 'pull_request_review'
     outputs:
@@ -100,7 +100,7 @@ jobs:
     # on a gate permit for the exact head SHA.
     needs: [bot-gate]
     if: always() && (github.event_name == 'push' || github.event_name == 'workflow_dispatch' || (needs.bot-gate.outputs.verdict == 'permit' && needs.bot-gate.outputs.sha_match == 'true'))
-    runs-on: tenki-standard-autoscale
+    runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
